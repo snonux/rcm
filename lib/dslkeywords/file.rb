@@ -158,26 +158,38 @@ module RCM
 
     private
 
+    # Adds the line unless the file already has it. A line needs its newline, as
+    # the next append would otherwise extend it instead of following it. The next
+    # run would then find neither of the two joined lines and add both again.
+    # Hence a new file gets a complete line (chomp, as a declared newline must not
+    # double), and a last line without newline is ended before appending.
     def evaluate_ensure_line!
       return evaluate_ensure_line_absent! if %i[absent].include?(@is)
-      return write!(@ensure_line) unless ::File.file?(@file_path)
-      return if ::File.readlines(@file_path, chomp: true).include?(@ensure_line)
+      return write!("#{@ensure_line.to_s.chomp}\n") unless ::File.file?(@file_path)
+
+      text = ::File.read(@file_path)
+      return if text.lines(chomp: true).include?(@ensure_line)
 
       do? "Appending line #{@ensure_line} to #{@file_path}" do
         ::File.open(@file_path, 'a') do |fd|
+          fd.puts unless text.empty? || text.end_with?("\n")
           fd.puts(@ensure_line)
         end
       end
     end
 
+    # Removes the line and keeps the others with their own line endings, so that a
+    # later append starts on a new line. A file without a final newline stays
+    # without one.
     def evaluate_ensure_line_absent!
       return unless ::File.file?(@file_path)
 
-      lines = ::File.readlines(@file_path, chomp: true)
-      return unless lines.include?(@ensure_line)
+      text = ::File.read(@file_path)
+      return unless text.lines(chomp: true).include?(@ensure_line)
 
       do? "Removing line #{@ensure_line} from #{@file_path}" do
-        write!(lines.reject { |line| line == @ensure_line }.join("\n"))
+        kept = text.lines.reject { |line| line.chomp == @ensure_line }.join
+        write!(text.end_with?("\n") ? kept : kept.chomp)
       end
     end
 

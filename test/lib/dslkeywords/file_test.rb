@@ -130,6 +130,38 @@ class RCMFileTest < Minitest::Test
     assert_equal 'Whats up?', File.read(FILE_PATH)
   end
 
+  # Applied twice, as the second run must find both lines and not add them again
+  def test_line_declarations_repeated
+    2.times do
+      apply_line('one')
+      assert_equal "one\ntwo\n", apply_line('two')
+    end
+  end
+
+  def test_line_removed_then_appended
+    File.write(FILE_PATH, "one\ntwo\n")
+    assert_equal "one\n", apply_line('two', :absent)
+    assert_equal "one\nthree\n", apply_line('three')
+  end
+
+  def test_line_appended_on_its_own_line
+    { 'one' => "one\ntwo\n", '' => "two\n", "one\ntwo" => "one\ntwo" }.each do |before, after|
+      File.write(FILE_PATH, before)
+      assert_equal after, apply_line('two')
+    end
+  end
+
+  def test_line_absent_keeps_other_lines
+    { "two\n" => '', "one\r\ntwo\r\n" => "one\r\n", "one\n" => "one\n" }.each do |before, after|
+      File.write(FILE_PATH, before)
+      assert_equal after, apply_line('two', :absent)
+    end
+  end
+
+  def test_line_declared_with_newline_is_not_doubled
+    assert_equal "one\n", apply_line("one\n")
+  end
+
   def test_manage_directory
     file_path = "#{DIR_PATH}/foo/bar/baz/foo.txt"
     configure_from_scratch do
@@ -167,5 +199,18 @@ class RCMFileTest < Minitest::Test
     assert_equal original_content, File.read(backup_path)
     assert File.file?(file_path)
     assert_equal :new_content.to_s, File.read(file_path)
+  end
+
+  private
+
+  # Applies one line resource in a run of its own and returns the file's content
+  def apply_line(text, state = :present)
+    configure_from_scratch do
+      file FILE_PATH do
+        line text
+        is state
+      end
+    end
+    File.read(FILE_PATH)
   end
 end
