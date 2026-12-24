@@ -63,11 +63,15 @@ module RCM
 
     # Delete the resource and optionally remove orphaned parent directories.
     # Used by File, Symlink, and Touch; Directory overrides this.
+    # File.exist? and File.file? follow a symlink to its target: both miss a link
+    # whose target is missing, and File.file? also misses a link to a directory.
+    # Hence the checks for the link itself. Backing up (a rename) and deleting act
+    # on the link only, so its target stays.
     def evaluate_absent!
-      if ::File.exist?(@file_path)
+      if ::File.symlink?(@file_path) || ::File.exist?(@file_path)
         do? "Deleting #{@file_path}" do
           backup!(@file_path)
-          ::File.delete(@file_path) if ::File.file?(@file_path)
+          ::File.delete(@file_path) if ::File.symlink?(@file_path) || ::File.file?(@file_path)
         end
       end
       cleanup_parent_directory! if @manage_directory
@@ -82,9 +86,12 @@ module RCM
       end
     end
 
+    # Remove the parent directories, innermost first, for as long as they are empty.
+    # An earlier run may have removed them already, and Dir.empty? raises on a
+    # missing directory. Hence the check, so that a repeated run has nothing to do.
     def cleanup_parent_directory!
       parent_dir = ::File.dirname(@file_path)
-      while Dir.empty?(parent_dir)
+      while ::File.directory?(parent_dir) && Dir.empty?(parent_dir)
         do? "Deleting empty parent directory #{parent_dir}" do
           Dir.rmdir(parent_dir)
         end
