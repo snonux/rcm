@@ -78,6 +78,41 @@ class RCMFileTest < Minitest::Test
     refute File.directory?(File.dirname(File.dirname(file_path)))
   end
 
+  # Never created, so there is neither a file nor a parent directory to remove
+  def test_file_absent_with_missing_directory
+    file_path = "#{DIR_PATH}/missing/foo.txt"
+    configure_from_scratch do
+      file file_path do
+        is absent
+        manage directory
+      end
+    end
+
+    refute File.directory?(DIR_PATH)
+  end
+
+  # The first run removes the empty parent directories too, so the second finds none
+  def test_file_absent_repeated_with_empty_directory
+    file_path = "#{DIR_PATH}/foo/bar.txt"
+    FileUtils.mkdir_p(File.dirname(file_path))
+    File.write(file_path, 'content')
+    2.times { remove_without_backup(file_path) }
+
+    refute File.directory?(DIR_PATH)
+  end
+
+  def test_file_absent_keeps_current_directory
+    assert_keeps_current_directory('foo.txt')
+  end
+
+  def test_file_absent_keeps_current_directory_above_empty_one
+    assert_keeps_current_directory('sub/foo.txt')
+  end
+
+  def test_file_absent_keeps_current_directory_given_by_absolute_path
+    assert_keeps_current_directory(File.expand_path("#{DIR_PATH}/foo.txt"))
+  end
+
   def test_create_file_from_sourcefile
     text = 'Hello World!'
     source_path = "#{FILE_PATH}.source.rcmtmp"
@@ -202,6 +237,30 @@ class RCMFileTest < Minitest::Test
   end
 
   private
+
+  # Without backup, as a backup directory would keep the parent from being empty
+  def remove_without_backup(file_path)
+    configure_from_scratch do
+      file file_path do
+        is absent
+        manage directory and without backup
+      end
+    end
+  end
+
+  # Removes the only file below the current directory, which itself must stay.
+  # Applied twice, as the second run starts with the directory already empty.
+  def assert_keeps_current_directory(file_path)
+    FileUtils.mkdir_p(DIR_PATH)
+    Dir.chdir(DIR_PATH) do
+      FileUtils.mkdir_p(File.dirname(file_path))
+      File.write(file_path, 'content')
+      2.times { remove_without_backup(file_path) }
+    end
+
+    assert File.directory?(DIR_PATH), "Current directory removed with #{file_path}"
+    assert_empty Dir.children(DIR_PATH)
+  end
 
   # Applies one line resource in a run of its own and returns the file's content
   def apply_line(text, state = :present)

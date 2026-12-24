@@ -89,9 +89,16 @@ module RCM
     # Remove the parent directories, innermost first, for as long as they are empty.
     # An earlier run may have removed them already, and Dir.empty? raises on a
     # missing directory. Hence the check, so that a repeated run has nothing to do.
+    # The current directory stays even when empty, as later resources may have paths
+    # relative to it. Removing it as '.' would fail (EINVAL), but by its absolute path
+    # it would succeed. Hence File.identical?, which recognises it by any path. It is
+    # checked outside of do?, as a dry run would otherwise loop forever: the parent of
+    # '.' is '.' again.
     def cleanup_parent_directory!
       parent_dir = ::File.dirname(@file_path)
       while ::File.directory?(parent_dir) && Dir.empty?(parent_dir)
+        break if ::File.identical?(parent_dir, '.')
+
         do? "Deleting empty parent directory #{parent_dir}" do
           Dir.rmdir(parent_dir)
         end
